@@ -1,0 +1,84 @@
+<Window x:Class="KnnLab.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:KnnLab.App"
+        Title="KnnLab · Метод ближайших соседей" Width="980" Height="660"
+        MinWidth="800" MinHeight="600" WindowStartupLocation="CenterScreen"
+        FontSize="15" Foreground="#182837" Language="ru-RU">
+    <DockPanel Margin="20">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
+            <Button DockPanel.Dock="Right" Content="Сбросить" Click="Reset" Padding="14,4"
+                    ToolTip="Сбросить запрос и K на текущей вкладке"/>
+            <ComboBox DockPanel.Dock="Right" x:Name="CountBox" Width="62" Margin="10,0,18,0"
+                      VerticalContentAlignment="Center" ToolTip="Сколько ближайших точек взять в расчёт"/>
+            <Label DockPanel.Dock="Right" Content="Соседей (K)" Target="{Binding ElementName=CountBox}"/>
+            <TextBlock x:Name="Query" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+
+        <StackPanel DockPanel.Dock="Right" Width="338" Margin="18,0,0,0">
+            <TabControl x:Name="Modes" Height="170" Padding="14">
+                <TabItem Header="Классификация" Padding="10,6" ToolTip="Какой вид встречается чаще?">
+                    <StackPanel>
+                        <TextBlock Text="На какой орех похож образец?"/>
+                        <TextBlock x:Name="Kind" FontSize="23" FontWeight="SemiBold" Margin="0,3"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Грецкий орех&#10;Пекан" Margin="0,0,20,0"/>
+                            <TextBlock x:Name="Votes"/>
+                        </StackPanel>
+                    </StackPanel>
+                </TabItem>
+                <TabItem x:Name="CombatTab" Header="Регрессия" Padding="10,6" ToolTip="Как меняется агрессия противника?">
+                    <StackPanel>
+                        <TextBlock Text="Агрессия противника (Aggression)"/>
+                        <TextBlock x:Name="Aggression" FontSize="23" FontWeight="SemiBold" Margin="0,3"/>
+                        <TextBlock x:Name="Average"/>
+                        <TextBlock Text="До 25 % бежит, с 65 % атакует" FontSize="13" Foreground="#485D70" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+
+            <TextBlock x:Name="TableTitle" FontSize="17" FontWeight="SemiBold" Margin="0,18,0,8"/>
+            <DataGrid x:Name="Table" AutoGenerateColumns="False" IsReadOnly="True"
+                      HeadersVisibility="Column" CanUserSortColumns="False" CanUserReorderColumns="False"
+                      CanUserResizeColumns="False" CanUserResizeRows="False" Height="215" ScrollViewer.VerticalScrollBarVisibility="Visible"
+                      Focusable="False" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DFE5E9"
+                      Background="White" BorderThickness="0" RowHeight="26" FontSize="14" ColumnHeaderHeight="29">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="Background" Value="#E6F3F0"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Rank}" Value="">
+                                <Setter Property="Background" Value="White"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="№" Binding="{Binding Rank}" Width="29"/>
+                    <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="31"/>
+                    <DataGridTextColumn x:Name="Coordinates" Binding="{Binding Position}" Width="82"/>
+                    <DataGridTextColumn x:Name="Target" Binding="{Binding Value}" Width="115"/>
+                    <DataGridTextColumn Header="d" Binding="{Binding Distance}" Width="61"/>
+                </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock x:Name="Radius" Margin="0,8,0,0" FontSize="14" ToolTip="d — расстояние от запроса до точки на графике"/>
+        </StackPanel>
+
+        <DockPanel>
+            <TextBlock x:Name="NutLegend" DockPanel.Dock="Bottom" HorizontalAlignment="Center" Margin="0,8,0,0">
+                <Run Foreground="#136B61">●</Run> Грецкий орех     <Run Foreground="#AC500E">■</Run> Пекан     ◆ Запрос
+            </TextBlock>
+            <TextBlock x:Name="CombatLegend" DockPanel.Dock="Bottom" HorizontalAlignment="Center"
+                       Margin="0,8,0,0" FontSize="14">
+                <Run Foreground="#17669D">●</Run> Убегает   <Run Foreground="#946300">●</Run> Выжидает   <Run Foreground="#B62C32">●</Run> Атакует   ◆ Запрос
+            </TextBlock>
+            <TextBlock DockPanel.Dock="Top" Text="Перемещайте ромб мышью или стрелками."/>
+            <Viewbox>
+                <local:NeighborPlot x:Name="Plot" Width="448" Height="442" Background="White"
+                               Cursor="Cross" Focusable="True" KeyDown="MoveByKey"
+                               MouseLeftButtonDown="StartMove" MouseMove="Drag" MouseLeftButtonUp="EndMove"
+                               ToolTip="Щёлкните на графике или перетащите ромб"/>
+            </Viewbox>
+        </DockPanel>
+    </DockPanel>
+</Window>

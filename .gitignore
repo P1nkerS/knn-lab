@@ -1,0 +1,10 @@
+.vs/
+*.user
+*.suo
+bin/
+obj/
+TestResults/
+artifacts/
+logs/
+.env
+.nuget/
