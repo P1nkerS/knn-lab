@@ -56,7 +56,7 @@ namespace KnnLab.Core
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(k, 1);
             HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
-            List<Neighbor<T>> ranked = new List<Neighbor<T>>(samples.Count);
+            List<Neighbor<T>> distances = new List<Neighbor<T>>(samples.Count);
 
             foreach (T sample in samples)
             {
@@ -66,15 +66,10 @@ namespace KnnLab.Core
                 }
 
                 double distance = double.Hypot(x - sample.X, y - sample.Y);
-                ranked.Add(new Neighbor<T>(sample, distance));
+                distances.Add(new Neighbor<T>(sample, distance));
             }
 
-            ranked.Sort((left, right) =>
-            {
-                int order = left.Distance.CompareTo(right.Distance);
-                return order != 0 ? order : string.CompareOrdinal(left.Sample.Id, right.Sample.Id);
-            });
-            return new SearchResult<T>(ranked, k);
+            return new SearchResult<T>(distances, k);
         }
 
 

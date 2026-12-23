@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls;
@@ -8,12 +10,16 @@ namespace KnnLab.App
 {
     public partial class MainWindow : Window
     {
+        private readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        private SearchReplay replay = new SearchReplay(0);
+        private Action? drawFrame;
+        private readonly Stopwatch searchTime = new Stopwatch();
         private static readonly Point NutStart = new Point(32, 24);
         private static readonly Point CombatStart = new Point(90, 10);
         private Point nutQuery = NutStart;
         private Point combatQuery = CombatStart;
-        private int nutK = Example.K;
-        private int combatK = Example.K;
+        private readonly SampleSet<Nut> nuts = new SampleSet<Nut>(Example.Nuts);
+        private readonly SampleSet<Encounter> combatCases = new SampleSet<Encounter>(Example.Encounters);
         private Point QueryPoint => CombatTab.IsSelected ? combatQuery : nutQuery;
 
 
@@ -21,6 +27,8 @@ namespace KnnLab.App
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ru-RU");
             InitializeComponent();
+            timer.Tick += (sender, args) => Advance();
+            Closed += (sender, args) => timer.Stop();
             Modes.SelectionChanged += (sender, args) => ShowMode();
             ShowMode();
         }
@@ -34,11 +42,12 @@ namespace KnnLab.App
             CombatLegend.Visibility = combat ? Visibility.Visible : Visibility.Collapsed;
             Coordinates.Header = combat ? "HP / м" : "Размер, мм";
             Target.Header = combat ? "Агрессия" : "Вид";
-            int count = combat ? Example.Encounters.Count : Example.Nuts.Count;
+            int count = combat ? combatCases.Points.Count : nuts.Points.Count;
 
             CountBox.SelectionChanged -= ChangeK;
             CountBox.ItemsSource = Enumerable.Range(1, count);
-            CountBox.SelectedItem = combat ? combatK : nutK;
+            CountBox.IsEnabled = count > 0;
+            CountBox.SelectedItem = combat ? combatCases.K : nuts.K;
             CountBox.SelectionChanged += ChangeK;
             ShowResult();
         }
@@ -48,11 +57,11 @@ namespace KnnLab.App
         {
             if (CombatTab.IsSelected)
             {
-                combatK = (int)CountBox.SelectedItem;
+                combatCases.K = (int)CountBox.SelectedItem;
             }
             else
             {
-                nutK = (int)CountBox.SelectedItem;
+                nuts.K = (int)CountBox.SelectedItem;
             }
 
             ShowResult();
@@ -64,12 +73,82 @@ namespace KnnLab.App
             if (CombatTab.IsSelected)
             {
                 combatQuery = CombatStart;
-                combatK = Example.K;
+                combatCases.Reset();
             }
             else
             {
                 nutQuery = NutStart;
-                nutK = Example.K;
+                nuts.Reset();
+            }
+
+            ShowMode();
+        }
+
+
+        private void SelectPoint(object sender, SelectionChangedEventArgs args)
+        {
+            Sample? point = Table.SelectedValue as Sample;
+            EditButton.IsEnabled = DeleteButton.IsEnabled = point != null;
+            if (point != null)
+            {
+                Pause();
+            }
+
+            Plot.SelectPoint(point);
+        }
+
+
+        private void AddPoint(object sender, RoutedEventArgs args)
+        {
+            Sample point = CombatTab.IsSelected
+                ? new Encounter(combatCases.NextId(), combatQuery.X, combatQuery.Y, 50)
+                : new Nut(nuts.NextId(), nutQuery.X, nutQuery.Y, NutKind.Walnut);
+            OpenEditor(point, true);
+        }
+
+
+        private void EditPoint(object sender, RoutedEventArgs args)
+        {
+            if (Table.SelectedValue is Sample point)
+            {
+                OpenEditor(point, false);
+            }
+        }
+
+
+        private void OpenEditor(Sample point, bool adding)
+        {
+            Pause();
+            PointEditor editor = new PointEditor(point, adding) { Owner = this };
+            if (editor.ShowDialog() != true)
+            {
+                return;
+            }
+
+            if (editor.Value is Nut nut)
+            {
+                nuts.Save(nut);
+            }
+            else
+            {
+                combatCases.Save((Encounter)editor.Value);
+            }
+
+            ShowMode();
+            Table.SelectedValue = editor.Value;
+            Table.ScrollIntoView(Table.SelectedItem);
+        }
+
+
+        private void DeletePoint(object sender, RoutedEventArgs args)
+        {
+            if (Table.SelectedValue is Nut nut)
+            {
+                nuts.Remove(nut.Id);
+            }
+            else if (Table.SelectedValue is Encounter item)
+            {
+                combatCases.Remove(item.Id);
             }
 
             ShowMode();
@@ -139,51 +218,38 @@ namespace KnnLab.App
 
         private void ShowResult()
         {
+            Pause();
+            searchTime.Restart();
             if (CombatTab.IsSelected)
             {
-                SearchResult<Encounter> result = Knn.Find(Example.Encounters, combatQuery.X, combatQuery.Y, combatK);
+                SearchResult<Encounter> result = Knn.Find(combatCases.Points, combatQuery.X, combatQuery.Y, combatCases.K);
+                searchTime.Stop();
                 Query.Text = $"HP {combatQuery.X} %     Дистанция {combatQuery.Y} м";
-                if (Knn.PredictAggression(result) is not double aggression)
+                if (Knn.PredictAggression(result) is double aggression)
                 {
-                    Aggression.Text = "Нет данных";
-                    Average.Text = "";
-                    return;
+                    Aggression.Text = $"{aggression:0.##} %   {ActionName(Combat.Decide(aggression))}";
+                    IEnumerable<int> values = result.Neighbors.Select(item => item.Sample.Aggression);
+                    string sum = combatCases.K <= 5 ? "(" + string.Join(" + ", values) + ")" : values.Sum().ToString();
+                    Average.Text = $"{sum} / {combatCases.K}";
                 }
 
-                Aggression.Text = $"{aggression:0.##} %   {ActionName(Combat.Decide(aggression))}";
-                IEnumerable<int> values = result.Neighbors.Select(item => item.Sample.Aggression);
-                string sum = combatK <= 5 ? "(" + string.Join(" + ", values) + ")" : values.Sum().ToString();
-                Average.Text = $"{sum} / {combatK}";
-                ShowNeighbors(result, item => item.Aggression + " %");
+                PrepareReplay(result, item => item.Aggression + " %");
             }
             else
             {
-                SearchResult<Nut> result = Knn.Find(Example.Nuts, nutQuery.X, nutQuery.Y, nutK);
+                SearchResult<Nut> result = Knn.Find(nuts.Points, nutQuery.X, nutQuery.Y, nuts.K);
+                searchTime.Stop();
                 Query.Text = $"Орех {nutQuery.X} × {nutQuery.Y} мм";
-                Vote vote = Knn.Classify(result);
-                Kind.Text = vote.Prediction is NutKind kind ? NutName(kind) : "Ничья";
-                Votes.Text = $"{vote.Walnuts} из {nutK}  ({(double)vote.Walnuts / nutK:0.#%})\n"
-                           + $"{vote.Pecans} из {nutK}  ({(double)vote.Pecans / nutK:0.#%})";
-                ShowNeighbors(result, item => NutName(item.Kind));
+                if (result.Neighbors.Count > 0)
+                {
+                    Vote vote = Knn.Classify(result);
+                    Kind.Text = vote.Prediction is NutKind kind ? NutName(kind) : "Ничья";
+                    Votes.Text = $"{vote.Walnuts} из {nuts.K}  ({(double)vote.Walnuts / nuts.K:0.#%})\n"
+                               + $"{vote.Pecans} из {nuts.K}  ({(double)vote.Pecans / nuts.K:0.#%})";
+                }
+
+                PrepareReplay(result, item => NutName(item.Kind));
             }
-        }
-
-
-        private void ShowNeighbors<T>(SearchResult<T> result, Func<T, string> target) where T : Sample
-        {
-            Plot.Draw(result, QueryPoint);
-            TableTitle.Text = $"Ближайшие точки   {result.Neighbors.Count} из {result.Ranked.Count}";
-            string separator = CombatTab.IsSelected ? " / " : " × ";
-            Table.ItemsSource = result.Ranked.Select((item, index) => new
-            {
-                Rank = index < result.Neighbors.Count ? (index + 1).ToString() : "",
-                item.Sample.Id,
-                Position = item.Sample.X + separator + item.Sample.Y,
-                Value = target(item.Sample),
-                Distance = item.Distance.ToString("0.##")
-            }).ToList();
-            Table.ScrollIntoView(Table.Items[0]);
-            Radius.Text = $"Радиус до последнего соседа   {result.Neighbors[^1].Distance:0.##}";
         }
 
 
